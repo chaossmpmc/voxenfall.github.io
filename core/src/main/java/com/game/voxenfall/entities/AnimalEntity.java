@@ -97,7 +97,7 @@ public class AnimalEntity implements Disposable {
                 return null;
             }
             return new GLTFLoader().load(Gdx.files.internal(species.fileName));
-        } catch (RuntimeException | LinkageError error) {
+        } catch (RuntimeException error) {
             Gdx.app.error("VOXENFALL", "Unable to load animal asset: " + species.fileName, error);
             return null;
         }

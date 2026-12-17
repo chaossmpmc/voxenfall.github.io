@@ -70,7 +70,7 @@ public class EntityManager implements Disposable {
     private AnimalEntity createAnimalSafely(AnimalEntity.Species species, float x, float y, float z) {
         try {
             return new AnimalEntity(species, x, y, z);
-        } catch (RuntimeException | LinkageError error) {
+        } catch (RuntimeException error) {
             Gdx.app.error("VOXENFALL", "Skipping unusable animal asset: " + species.fileName, error);
             return null;
         }
