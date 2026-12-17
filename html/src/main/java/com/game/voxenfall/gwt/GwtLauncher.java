@@ -14,7 +14,6 @@ public class GwtLauncher extends GwtApplication {
             cfg.padVertical = 0;
             cfg.padHorizontal = 0;
             cfg.antialiasing = false;
-            cfg.samples = 0;
             return cfg;
             // If you want a fixed size application, comment out the above resizable section,
             // and uncomment below:
