@@ -12,6 +12,7 @@ import com.game.voxenfall.entities.EntityManager;
 import com.game.voxenfall.player.Player;
 import com.game.voxenfall.ui.HandRenderer;
 import com.game.voxenfall.ui.HudRenderer;
+import com.game.voxenfall.ui.TouchControlsRenderer;
 import com.game.voxenfall.ui.TextureAtlas;
 import com.game.voxenfall.world.World;
 
@@ -22,6 +23,7 @@ public class Main extends ApplicationAdapter {
     private EntityManager entities;
     private HandRenderer handRenderer;
     private HudRenderer hudRenderer;
+    private TouchControlsRenderer touchControlsRenderer;
     private ShaderProgram shader;
     private ShapeRenderer worldOutlineRenderer;
 
@@ -42,6 +44,7 @@ public class Main extends ApplicationAdapter {
 
         handRenderer = new HandRenderer(atlas);
         hudRenderer = new HudRenderer(atlas);
+        touchControlsRenderer = new TouchControlsRenderer();
         shader = createTexturedShader();
         worldOutlineRenderer = new ShapeRenderer();
 
@@ -56,9 +59,7 @@ public class Main extends ApplicationAdapter {
 
         handleSystemInput();
 
-        if (Gdx.input.isCursorCatched()) {
-            player.update(dt, world, entities, handRenderer);
-        }
+        player.update(dt, world, entities, handRenderer);
 
         world.updateAroundPlayer(player.position);
         entities.update(dt, world);
@@ -90,6 +91,10 @@ public class Main extends ApplicationAdapter {
         );
 
         hudRenderer.render(player);
+        if (Gdx.input.isPeripheralAvailable(Input.Peripheral.MultitouchScreen) ||
+            !Gdx.input.isCursorCatched()) {
+            touchControlsRenderer.render(player);
+        }
     }
 
     private void handleSystemInput() {
@@ -180,6 +185,7 @@ public class Main extends ApplicationAdapter {
         player.resize(width, height);
         handRenderer.resize(width, height);
         hudRenderer.resize(width, height);
+        touchControlsRenderer.resize(width, height);
     }
 
     @Override
@@ -188,6 +194,7 @@ public class Main extends ApplicationAdapter {
         entities.dispose();
         handRenderer.dispose();
         hudRenderer.dispose();
+        touchControlsRenderer.dispose();
         atlas.dispose();
         shader.dispose();
         worldOutlineRenderer.dispose();

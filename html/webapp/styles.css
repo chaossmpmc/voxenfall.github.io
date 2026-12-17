@@ -1,11 +1,17 @@
 canvas {
     cursor: default;
     outline: none;
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
 }
 
 body {
     background-color: #222222;
     margin: 0px;
+    overflow: hidden;
+    touch-action: none;
 }
 
 p {

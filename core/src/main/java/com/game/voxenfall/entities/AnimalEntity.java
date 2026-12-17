@@ -75,17 +75,32 @@ public class AnimalEntity implements Disposable {
         visualPosition = new Vector3(x, y, z);
         visualYaw = yaw;
 
-        sceneAsset = new GLTFLoader().load(Gdx.files.internal(species.fileName));
-        if (sceneAsset == null || sceneAsset.scene == null || sceneAsset.scene.model == null) {
+        sceneAsset = loadSceneSafely(species);
+        if (sceneAsset == null || sceneAsset.scene == null || sceneAsset.scene.model == null ||
+            sceneAsset.scene.model.meshes == null || sceneAsset.scene.model.meshes.size == 0) {
+            if (sceneAsset != null) sceneAsset.dispose();
             throw new IllegalStateException("The animal asset has no valid glTF scene: " + species.fileName);
         }
         modelInstance = new ModelInstance(sceneAsset.scene.model);
-        renderableGeometry = sceneAsset.scene.model.meshes.size > 0;
+        renderableGeometry = true;
 
         setupStandardMaterials(modelInstance);
         setTintColor(Color.WHITE);
         animController = new AnimationController(modelInstance);
         playAnimation("idle", 1.0f);
+    }
+
+    private static SceneAsset loadSceneSafely(Species species) {
+        try {
+            if (!Gdx.files.internal(species.fileName).exists()) {
+                Gdx.app.error("VOXENFALL", "Animal asset not found: " + species.fileName);
+                return null;
+            }
+            return new GLTFLoader().load(Gdx.files.internal(species.fileName));
+        } catch (RuntimeException | LinkageError error) {
+            Gdx.app.error("VOXENFALL", "Unable to load animal asset: " + species.fileName, error);
+            return null;
+        }
     }
 
     public boolean hasRenderableGeometry() {

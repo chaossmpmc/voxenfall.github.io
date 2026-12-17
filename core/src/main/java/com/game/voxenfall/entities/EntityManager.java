@@ -31,26 +31,21 @@ public class EntityManager implements Disposable {
     public void spawnInitialAnimals(World world, Vector3 playerPos) {
         if (animals.size > 0) return;
 
-        // Load/check every supplied animal glTF once. Animation-only files are not spawned
-        // as invisible entities; their missing mesh/material data is reported explicitly.
+        // Load/check every supplied animal glTF once. A broken or unsupported model must
+        // not prevent the world from starting, especially on the GWT backend.
         for (AnimalEntity.Species species : AnimalEntity.Species.values()) {
-            if (!Gdx.files.internal(species.fileName).exists()) {
-                Gdx.app.error("VOXENFALL", "Animal asset not found: " + species.fileName);
-                continue;
-            }
-
             float sx = playerPos.x + MathUtils.random(-22f, 22f);
             float sz = playerPos.z + MathUtils.random(-22f, 22f);
             float sy = world.getSpawnY((int) Math.floor(sx), (int) Math.floor(sz));
-            AnimalEntity animal = new AnimalEntity(species, sx, sy, sz);
-            if (animal.hasRenderableGeometry()) {
+            AnimalEntity animal = createAnimalSafely(species, sx, sy, sz);
+            if (animal != null && animal.hasRenderableGeometry()) {
                 renderableSpecies.add(species);
                 animals.add(animal);
                 Gdx.app.log("VOXENFALL", "Loaded animal model: " + species.fileName);
             } else {
+                if (animal != null) animal.dispose();
                 Gdx.app.error("VOXENFALL", species.fileName +
-                    " contains animation nodes only (no meshes/materials); it cannot be rendered as an animal yet.");
-                animal.dispose();
+                    " has no usable renderable geometry; skipping it.");
             }
         }
 
@@ -59,12 +54,25 @@ public class EntityManager implements Disposable {
             return;
         }
 
-        while (animals.size < INITIAL_ANIMAL_COUNT) {
-            AnimalEntity.Species species = renderableSpecies.get((animals.size) % renderableSpecies.size);
+        int attempts = INITIAL_ANIMAL_COUNT * renderableSpecies.size;
+        int speciesIndex = 0;
+        while (animals.size < INITIAL_ANIMAL_COUNT && attempts-- > 0) {
+            AnimalEntity.Species species = renderableSpecies.get(speciesIndex++ % renderableSpecies.size);
             float sx = playerPos.x + MathUtils.random(-22f, 22f);
             float sz = playerPos.z + MathUtils.random(-22f, 22f);
             float sy = world.getSpawnY((int) Math.floor(sx), (int) Math.floor(sz));
-            animals.add(new AnimalEntity(species, sx, sy, sz));
+            AnimalEntity animal = createAnimalSafely(species, sx, sy, sz);
+            if (animal != null && animal.hasRenderableGeometry()) animals.add(animal);
+            else if (animal != null) animal.dispose();
+        }
+    }
+
+    private AnimalEntity createAnimalSafely(AnimalEntity.Species species, float x, float y, float z) {
+        try {
+            return new AnimalEntity(species, x, y, z);
+        } catch (RuntimeException | LinkageError error) {
+            Gdx.app.error("VOXENFALL", "Skipping unusable animal asset: " + species.fileName, error);
+            return null;
         }
     }
 

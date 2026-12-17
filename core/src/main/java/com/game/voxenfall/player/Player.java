@@ -7,9 +7,14 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.game.voxenfall.entities.EntityManager;
 import com.game.voxenfall.ui.HandRenderer;
+import com.game.voxenfall.ui.TouchControlsRenderer;
 import com.game.voxenfall.world.BlockType;
 import com.game.voxenfall.world.Chunk;
 import com.game.voxenfall.world.World;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 public class Player {
     public static final int HOTBAR_SIZE = 9;
@@ -37,6 +42,14 @@ public class Player {
     private float yaw = 0f;
     private float pitch = 0f;
     private boolean onGround = false;
+    private final Map<Integer, TouchControlsRenderer.Control> touchPointers = new HashMap<>();
+    private final Set<TouchControlsRenderer.Control> pressedTouchControls = new HashSet<>();
+    private boolean touchBreakPending;
+    private boolean touchPlacePending;
+    private boolean touchShearPending;
+    private int lookPointer = -1;
+    private int lastLookX;
+    private int lastLookY;
 
     public boolean isWalking = false;
     public boolean eyesUnderWater = false;
@@ -74,10 +87,69 @@ public class Player {
 
         updateCameraPosition();
 
+        final boolean touchDevice = Gdx.input.isPeripheralAvailable(Input.Peripheral.MultitouchScreen);
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override
             public boolean scrolled(float amountX, float amountY) {
                 selectedSlot = (selectedSlot + (amountY > 0f ? 1 : -1) + HOTBAR_SIZE) % HOTBAR_SIZE;
+                return true;
+            }
+
+            @Override
+            public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+                if (!touchDevice) {
+                    Gdx.input.setCursorCatched(true);
+                    return false;
+                }
+
+                int screenHeight = Gdx.graphics.getHeight();
+                int y = screenHeight - screenY;
+                int slot = TouchControlsRenderer.getHotbarSlot(screenX, y);
+                if (slot >= 0) {
+                    selectedSlot = slot;
+                    return true;
+                }
+
+                TouchControlsRenderer.Control control = TouchControlsRenderer.getControlAt(screenX, y);
+                if (control != null) {
+                    touchPointers.put(pointer, control);
+                    pressedTouchControls.add(control);
+                    if (control == TouchControlsRenderer.Control.BREAK) touchBreakPending = true;
+                    if (control == TouchControlsRenderer.Control.PLACE) touchPlacePending = true;
+                    if (control == TouchControlsRenderer.Control.SHEAR) touchShearPending = true;
+                    return true;
+                }
+
+                if (screenX >= Gdx.graphics.getWidth() / 2) {
+                    touchPointers.put(pointer, TouchControlsRenderer.Control.LOOK);
+                    lookPointer = pointer;
+                    lastLookX = screenX;
+                    lastLookY = screenY;
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public boolean touchDragged(int screenX, int screenY, int pointer) {
+                if (pointer != lookPointer) return touchPointers.containsKey(pointer);
+                yaw -= (screenX - lastLookX) * MOUSE_SENSITIVITY;
+                pitch -= (screenY - lastLookY) * MOUSE_SENSITIVITY;
+                pitch = Math.max(-89.9f, Math.min(89.9f, pitch));
+                lastLookX = screenX;
+                lastLookY = screenY;
+                return true;
+            }
+
+            @Override
+            public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+                TouchControlsRenderer.Control control = touchPointers.remove(pointer);
+                if (control == null) return false;
+                if (control == TouchControlsRenderer.Control.LOOK) {
+                    if (lookPointer == pointer) lookPointer = -1;
+                } else {
+                    pressedTouchControls.remove(control);
+                }
                 return true;
             }
         });
@@ -145,16 +217,17 @@ public class Player {
             if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + i)) selectedSlot = i;
         }
 
-        if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F) || touchShearPending) {
             hand.triggerSwing();
             if (entities.tryShearSheep(camera.position, camera.direction, REACH_DISTANCE)) {
                 addBlockToInventory(BlockType.WOOL);
             }
+            touchShearPending = false;
         }
 
         currentTarget = Raycast.cast(world, camera.position, camera.direction, REACH_DISTANCE);
 
-        if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
+        if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) || touchBreakPending) {
             hand.triggerSwing();
             boolean hitAnimal = entities.tryHitAnimal(camera.position, camera.direction, REACH_DISTANCE);
             if (!hitAnimal && currentTarget != null) {
@@ -162,18 +235,21 @@ public class Player {
                 world.setBlock(currentTarget.blockX, currentTarget.blockY, currentTarget.blockZ, BlockType.AIR);
                 addBlockToInventory(broken);
             }
+            touchBreakPending = false;
         }
 
-        if (currentTarget != null && Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT)) {
+        if (touchPlacePending || (currentTarget != null &&
+            Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT))) {
             BlockType toPlace = hotbarBlocks[selectedSlot];
             int count = hotbarCounts[selectedSlot];
-            if (toPlace != null && toPlace != BlockType.AIR && count > 0 &&
+            if (currentTarget != null && toPlace != null && toPlace != BlockType.AIR && count > 0 &&
                 !overlapsPlayer(currentTarget.placeX, currentTarget.placeY, currentTarget.placeZ)) {
                 hand.triggerSwing();
                 world.setBlock(currentTarget.placeX, currentTarget.placeY, currentTarget.placeZ, toPlace);
                 hotbarCounts[selectedSlot]--;
                 if (hotbarCounts[selectedSlot] <= 0) hotbarBlocks[selectedSlot] = BlockType.AIR;
             }
+            touchPlacePending = false;
         }
     }
 
@@ -185,8 +261,10 @@ public class Player {
     }
 
     private void handleLook() {
-        yaw -= Gdx.input.getDeltaX() * MOUSE_SENSITIVITY;
-        pitch -= Gdx.input.getDeltaY() * MOUSE_SENSITIVITY;
+        if (Gdx.input.isCursorCatched()) {
+            yaw -= Gdx.input.getDeltaX() * MOUSE_SENSITIVITY;
+            pitch -= Gdx.input.getDeltaY() * MOUSE_SENSITIVITY;
+        }
         pitch = Math.max(-89.9f, Math.min(89.9f, pitch));
 
         float radYaw = (float) Math.toRadians(yaw);
@@ -209,15 +287,20 @@ public class Player {
         boolean feetInWater = world.isLiquid(px, feetWaterY, pz);
         boolean bodyInWater = world.isLiquid(px, bodyWaterY, pz);
         boolean inWater = feetInWater || bodyInWater;
-        boolean jumpHeld = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+        boolean jumpHeld = Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
+            pressedTouchControls.contains(TouchControlsRenderer.Control.JUMP);
         boolean swimDown = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT);
 
         float forward = 0f;
         float strafe = 0f;
-        if (Gdx.input.isKeyPressed(Input.Keys.W)) forward += 1f;
-        if (Gdx.input.isKeyPressed(Input.Keys.S)) forward -= 1f;
-        if (Gdx.input.isKeyPressed(Input.Keys.D)) strafe += 1f;
-        if (Gdx.input.isKeyPressed(Input.Keys.A)) strafe -= 1f;
+        if (Gdx.input.isKeyPressed(Input.Keys.W) ||
+            pressedTouchControls.contains(TouchControlsRenderer.Control.FORWARD)) forward += 1f;
+        if (Gdx.input.isKeyPressed(Input.Keys.S) ||
+            pressedTouchControls.contains(TouchControlsRenderer.Control.BACKWARD)) forward -= 1f;
+        if (Gdx.input.isKeyPressed(Input.Keys.D) ||
+            pressedTouchControls.contains(TouchControlsRenderer.Control.RIGHT)) strafe += 1f;
+        if (Gdx.input.isKeyPressed(Input.Keys.A) ||
+            pressedTouchControls.contains(TouchControlsRenderer.Control.LEFT)) strafe -= 1f;
 
         float radYaw = yaw * (float) Math.PI / 180f;
         float forwardX = -(float) Math.sin(radYaw);
@@ -350,5 +433,9 @@ public class Player {
         camera.viewportWidth = Math.max(1, width);
         camera.viewportHeight = Math.max(1, height);
         camera.update();
+    }
+
+    public boolean isTouchControlPressed(TouchControlsRenderer.Control control) {
+        return pressedTouchControls.contains(control);
     }
 }
